@@ -1,6 +1,4 @@
-"""
-Unify Stream API — yt-dlp backend with cookie auth
-"""
+from typing import Optional
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,25 +7,35 @@ import yt_dlp, uvicorn, os, tempfile, atexit
 app = FastAPI(title="Unify Stream API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"])
 
-# Write YOUTUBE_COOKIES env var to a temp file once at startup
-_cookie_file: str | None = None
+# Secret file path (Render Secret Files feature)
+_SECRET_FILE = "/etc/secrets/youtube_cookies.txt"
+_cookie_file: Optional[str] = None
 
 def _init_cookies():
     global _cookie_file
-    content = os.environ.get("YOUTUBE_COOKIES", "").strip()
-    if not content:
+
+    # 1. Try Render secret file (recommended — no size limit)
+    if os.path.exists(_SECRET_FILE):
+        _cookie_file = _SECRET_FILE
+        print(f"Cookies loaded from secret file ✓")
         return
-    f = tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False)
-    f.write(content)
-    f.close()
-    _cookie_file = f.name
-    print(f"Cookies loaded from env ({len(content)} chars)")
+
+    # 2. Fallback: env var (for local testing with small cookie files)
+    content = os.environ.get("YOUTUBE_COOKIES", "").strip()
+    if content:
+        f = tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False)
+        f.write(content)
+        f.close()
+        _cookie_file = f.name
+        print(f"Cookies loaded from env var ✓")
+        return
+
+    print("WARNING: No cookies found — bot detection may block requests")
 
 _init_cookies()
-atexit.register(lambda: _cookie_file and os.unlink(_cookie_file))
 
 
-def _extract(video_id: str) -> str | None:
+def _extract(video_id: str) -> Optional[str]:
     opts = {
         "format":      "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
         "quiet":       True,
